@@ -53,3 +53,11 @@ migration/database/table_row_counts.csv
 Skills/
 !.agents/skills/
 !.agents/skills/**
+
+# Local-only untrusted skill sources and review evidence (never auto-load)
+/artifacts/skill-reviews/
+
+# Private capture runtime, CA, bodies and native archives
+/.runtime/
+/server/data/network-capture/
+/tools/capture/__pycache__/

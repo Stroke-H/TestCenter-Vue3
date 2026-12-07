@@ -1,13 +1,14 @@
 ---
 
-## name: novel-app-analyzer
+name: novel-app-analyzer
 description: Analytical profile of the ShortsWave (novel/short drama) mobile application. Breaks down functional modules and core interaction logic for AI context.
 version: 1.0.0
+---
 
 # ShortsWave App Functional Profile
 
 > [!NOTE]
-> **Integration**: This skill serves as a domain-specific knowledge plugin for the [testcase-generator](file:///Users/apple/TestCenter_Vue3/.agents/skills/testcase-generator/SKILL.md). When generating test cases for ShortsWave, use the logical constraints defined here to satisfy the 4-dimension (Positive/Negative/Exception/Concurrency) requirements of the generator.
+> **Integration**: This skill serves as a domain-specific knowledge plugin for the [testcase-generator](../testcase-generator/SKILL.md). When generating test cases for ShortsWave, use the logical constraints defined here to satisfy the 4-dimension (Positive/Negative/Exception/Concurrency) requirements of the generator.
 
 This skill provides a comprehensive breakdown of the ShortsWave application, a content platform for short dramas and novel-like serialized entertainment.
 

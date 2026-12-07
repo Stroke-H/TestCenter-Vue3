@@ -1,7 +1,8 @@
 ---
 
-## name: testcase-generator
+name: testcase-generator
 description: 测试用例生成器 — 基于功能需求自动生成覆盖正向、逆向、异常、并发四大场景的结构化测试用例
+---
 
 # 测试用例生成器 (Test Case Generator)
 
@@ -79,7 +80,7 @@ description: 测试用例生成器 — 基于功能需求自动生成覆盖正�
 
 | 业务领域        | 触发关键词                                   | 优先关联 Skill                                                                                           |
 | ----------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| **短剧/小说平台** | `ShortsWave`, `短剧`, `Novel`, `剧集`, `版位` | [novel-app-analyzer](file:///Users/apple/TestCenter_Vue3/.agents/skills/novel-app-analyzer/SKILL.md) |
+| **短剧/小说平台** | `ShortsWave`, `短剧`, `Novel`, `剧集`, `版位` | [novel-app-analyzer](../novel-app-analyzer/SKILL.md) |
 | **棋类游戏**    | `Jungle Chess`, `丛林棋`, `棋盘`, `吃子`       | (待扩充)                                                                                                |
 
 
