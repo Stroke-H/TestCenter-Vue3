@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
+import { buildBackendUrl } from '@/utils/runtimeUrl'
 import {
   Edit,
   DocumentCopy,
@@ -97,6 +98,11 @@ function copyText(text: string, label = '内容') {
             <span class="info-value app-name-highlight">{{ record.consumer_app }}</span>
           </div>
 
+          <div class="info-item full-width">
+            <span class="info-label">对公单号</span>
+            <span class="info-value corporate-order-value">{{ record.corporate_order_no || '未填写' }}</span>
+          </div>
+
           <div class="info-item">
             <span class="info-label">退款状态</span>
             <span
@@ -159,6 +165,12 @@ function copyText(text: string, label = '内容') {
       </div>
 
       <!-- 系统审计与备注卡片 -->
+      <div v-if="record.attachments?.length" style="margin-bottom:20px">
+        <h4 class="section-title">附件图片</h4>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <el-image v-for="(attachment,index) in record.attachments" :key="attachment.id" :src="buildBackendUrl(attachment.url)" :preview-src-list="record.attachments.map(item => buildBackendUrl(item.url))" :initial-index="index" preview-teleported fit="cover" style="width:90px;height:90px;border-radius:10px" :title="attachment.name" />
+        </div>
+      </div>
       <div class="detail-section-card">
         <h4 class="section-title">登记来源与业务备注</h4>
         <div class="info-grid">
@@ -353,6 +365,10 @@ function copyText(text: string, label = '内容') {
   font-size: 13px;
   color: #1e293b;
   font-variant-numeric: tabular-nums;
+}
+
+.corporate-order-value {
+  overflow-wrap: anywhere;
 }
 
 .user-inline-value {

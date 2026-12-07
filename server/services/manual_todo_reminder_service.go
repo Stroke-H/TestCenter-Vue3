@@ -20,6 +20,9 @@ const (
 )
 
 type ManualTodoReminder struct {
+	ScheduleID        string     `json:"schedule_id,omitempty"`
+	RepeatType        string     `json:"repeat_type,omitempty"`
+	RepeatDay         int        `json:"repeat_day,omitempty"`
 	ID                string     `json:"id"`
 	OwnerUsername     string     `json:"owner_username"`
 	ProjectCode       string     `json:"project_code"`
@@ -38,6 +41,9 @@ type ManualTodoReminder struct {
 // MyTodoItem is the common response shape used by the personal todo page.
 // Acceptance follow-ups and user-created reminders stay separately persisted.
 type MyTodoItem struct {
+	ScheduleID                 string     `json:"schedule_id,omitempty"`
+	RepeatType                 string     `json:"repeat_type,omitempty"`
+	RepeatDay                  int        `json:"repeat_day,omitempty"`
 	ID                         string     `json:"id"`
 	TodoType                   string     `json:"todo_type"`
 	ReportID                   string     `json:"report_id,omitempty"`
@@ -55,6 +61,8 @@ type MyTodoItem struct {
 }
 
 type CreateManualTodoRequest struct {
+	RepeatType   string `json:"repeat_type"`
+	RepeatDay    int    `json:"repeat_day"`
 	ProjectCode  string `json:"project_code"`
 	EventContent string `json:"event_content"`
 	DueAt        string `json:"due_at"`
@@ -87,7 +95,10 @@ func ensureManualTodoReminderTable() error {
 			INDEX idx_manual_todo_due (status, due_at, notification_count)
 		) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
 	`)
-	return err
+	if err != nil {
+		return err
+	}
+	return ensureManualRecurrenceSchema(ctx, db)
 }
 
 func parseManualTodoDueAt(value string) (time.Time, error) {
@@ -136,6 +147,10 @@ func resolveManualTodoProject(projectCode string) (string, string, error) {
 }
 
 func CreateManualTodoReminder(ownerUsername string, request CreateManualTodoRequest, now time.Time) (ManualTodoReminder, error) {
+	request.RepeatType = strings.ToLower(strings.TrimSpace(request.RepeatType))
+	if err := validateManualRecurrence(request.RepeatType, request.RepeatDay); err != nil {
+		return ManualTodoReminder{}, err
+	}
 	ownerUsername = strings.TrimSpace(ownerUsername)
 	if ownerUsername == "" {
 		return ManualTodoReminder{}, fmt.Errorf("无法识别待办创建人")
@@ -166,6 +181,9 @@ func CreateManualTodoReminder(ownerUsername string, request CreateManualTodoRequ
 	}
 
 	createdAt := now.In(acceptanceTodoLocation())
+	if request.RepeatType != "" && request.RepeatType != "once" {
+		return createRecurringManualTodo(ownerUsername, request, projectCode, projectName, dueAt, createdAt)
+	}
 	reminder := ManualTodoReminder{
 		ID: uuid.New().String(), OwnerUsername: ownerUsername,
 		ProjectCode: projectCode, ProjectName: projectName,
@@ -192,6 +210,16 @@ func CreateManualTodoReminder(ownerUsername string, request CreateManualTodoRequ
 }
 
 func runDueManualTodoReminders(now time.Time) error {
+	if err := ensureManualTodoReminderTable(); err != nil {
+		return err
+	}
+	if err := runPaymentMonthEndTodoCheck(now); err != nil {
+		// A payment lookup failure must not block unrelated personal reminders.
+		log.Printf("[PaymentMonthEndTodo] check failed: %v", err)
+	}
+	if err := advanceManualTodoSchedules(now); err != nil {
+		log.Printf("[ManualTodo] advance recurring schedules failed: %v", err)
+	}
 	reminders, err := listDueManualTodoReminders(now)
 	if err != nil {
 		return err
@@ -239,7 +267,17 @@ func listDueManualTodoReminders(now time.Time) ([]ManualTodoReminder, error) {
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		if err := enrichManualRecurrence(ctx, db, &items[i]); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
 }
 
 type manualTodoScanner interface {
@@ -270,6 +308,21 @@ func scanManualTodoReminder(scanner manualTodoScanner) (ManualTodoReminder, erro
 }
 
 func sendManualTodoReminder(reminder ManualTodoReminder, now time.Time) error {
+	if reminder.ScheduleID != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		db, _, err := DatabaseManager.DB(ctx)
+		if err != nil {
+			return err
+		}
+		var active int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM manual_todo_reminders r JOIN manual_todo_occurrences o ON o.todo_id=r.id JOIN manual_todo_schedules s ON s.id=o.schedule_id WHERE r.id=? AND r.status='pending' AND s.enabled=1`, reminder.ID).Scan(&active); err != nil {
+			return err
+		}
+		if active == 0 {
+			return nil
+		}
+	}
 	openID := resolveExactFeishuOpenID(reminder.OwnerUsername)
 	if openID == "" {
 		return fmt.Errorf("用户 %s 未绑定飞书账号", reminder.OwnerUsername)
@@ -292,6 +345,10 @@ func sendManualTodoReminder(reminder ManualTodoReminder, now time.Time) error {
 }
 
 func BuildManualTodoReminderCard(reminder ManualTodoReminder) map[string]any {
+	note := "该提醒仅发送一次，待办需在平台内手动标记完成"
+	if reminder.ScheduleID != "" {
+		note = "重复任务的本期待办；每期提醒一次，完成本期不影响后续周期，可在平台停止重复"
+	}
 	project := strings.TrimSpace(reminder.ProjectName)
 	if project == "" {
 		project = strings.TrimSpace(reminder.ProjectCode)
@@ -322,7 +379,7 @@ func BuildManualTodoReminderCard(reminder ManualTodoReminder) map[string]any {
 			},
 			{
 				"tag":      "note",
-				"elements": []map[string]any{{"tag": "plain_text", "content": "该提醒仅发送一次，待办需在平台内手动标记完成"}},
+				"elements": []map[string]any{{"tag": "plain_text", "content": note}},
 			},
 		},
 	}
@@ -362,7 +419,17 @@ func ListPendingManualTodoRemindersForOwner(ownerUsername string) ([]ManualTodoR
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		if err := enrichManualRecurrence(ctx, db, &items[i]); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
 }
 
 func CompleteManualTodoReminderForOwner(reminderID string, ownerUsername string) (ManualTodoReminder, error) {
@@ -402,6 +469,9 @@ func CompleteManualTodoReminderForOwner(reminderID string, ownerUsername string)
 		return ManualTodoReminder{}, err
 	}
 	defer tx.Rollback()
+	if err := ensureNextManualOccurrence(ctx, tx, reminder, now); err != nil {
+		return ManualTodoReminder{}, err
+	}
 	result, err := tx.ExecContext(ctx, `
 		UPDATE manual_todo_reminders SET status = ?, done_at = ?, updated_at = ?
 		WHERE id = ? AND status = ?
@@ -458,6 +528,9 @@ func MarkManualTodoNotApprovedForOwner(reminderID string, ownerUsername string) 
 		return ManualTodoReminder{}, err
 	}
 	defer tx.Rollback()
+	if err := ensureNextManualOccurrence(ctx, tx, reminder, now); err != nil {
+		return ManualTodoReminder{}, err
+	}
 	result, err := tx.ExecContext(ctx, `
 		UPDATE manual_todo_reminders SET status = ?, done_at = ?, updated_at = ?
 		WHERE id = ? AND status = ?
@@ -484,7 +557,11 @@ func getManualTodoReminder(ctx context.Context, db *sql.DB, reminderID string) (
 			done_at, created_at, updated_at
 		FROM manual_todo_reminders WHERE id = ? LIMIT 1
 	`, reminderID)
-	return scanManualTodoReminder(row)
+	item, err := scanManualTodoReminder(row)
+	if err == nil {
+		err = enrichManualRecurrence(ctx, db, &item)
+	}
+	return item, err
 }
 
 func acceptanceTodoToMyTodo(reminder AcceptanceTodoReminder) MyTodoItem {
@@ -499,6 +576,7 @@ func acceptanceTodoToMyTodo(reminder AcceptanceTodoReminder) MyTodoItem {
 
 func manualTodoToMyTodo(reminder ManualTodoReminder) MyTodoItem {
 	return MyTodoItem{
+		ScheduleID: reminder.ScheduleID, RepeatType: reminder.RepeatType, RepeatDay: reminder.RepeatDay,
 		ID: reminder.ID, TodoType: myTodoTypeManual,
 		ProjectCode: reminder.ProjectCode, ProjectName: reminder.ProjectName,
 		Reporter: reminder.OwnerUsername, FeatureItems: []string{reminder.EventContent},
@@ -590,7 +668,11 @@ func CompleteMyTodoReminderHandler(c *gin.Context) {
 			c.JSON(status, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"message": "待办已完成，后续不再提醒", "item": manualTodoToMyTodo(reminder)})
+		message := "待办已完成，后续不再提醒"
+		if reminder.ScheduleID != "" {
+			message = "本期待办已完成，后续周期仍正常提醒"
+		}
+		c.JSON(http.StatusOK, gin.H{"message": message, "item": manualTodoToMyTodo(reminder)})
 		return
 	}
 	if todoType != myTodoTypeAcceptance {

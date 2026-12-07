@@ -81,11 +81,13 @@ func TestPaymentRecordHandlersRequireAuthentication(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.GET("/payment-records", ListPaymentRecordsHandler)
+	router.GET("/payment-records/corporate-order-suggestion", GetPaymentCorporateOrderSuggestionHandler)
 	router.POST("/payment-records", CreatePaymentRecordHandler)
 	router.PUT("/payment-records/:id", UpdatePaymentRecordHandler)
 	router.PATCH("/payment-records/:id/status", UpdatePaymentRecordStatusHandler)
 	for _, request := range []*http.Request{
 		httpRequest(t, http.MethodGet, "/payment-records"),
+		httpRequest(t, http.MethodGet, "/payment-records/corporate-order-suggestion?payment_time=2026-12-25%2010:00:00"),
 		httpRequest(t, http.MethodPost, "/payment-records"),
 		httpRequest(t, http.MethodPut, "/payment-records/example-id"),
 		httpRequest(t, http.MethodPatch, "/payment-records/example-id/status"),

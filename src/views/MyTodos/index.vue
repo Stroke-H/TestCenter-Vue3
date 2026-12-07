@@ -5,6 +5,9 @@ import { Check, CircleClose, Clock, DocumentChecked, Plus, Refresh } from '@elem
 import request from '@/api/request'
 
 interface TodoItem {
+  schedule_id?: string
+  repeat_type?: string
+  repeat_day?: number
   id: string
   todo_type: 'acceptance' | 'manual'
   report_id: string
@@ -42,7 +45,25 @@ const projects = ref<Project[]>([])
 const detailVisible = ref(false)
 const createVisible = ref(false)
 const selectedTodo = ref<TodoItem | null>(null)
-const manualForm = ref({ project_code: '', due_at: '', event_content: '' })
+const manualForm = ref({ project_code: '', due_at: '', event_content: '', repeat_type: 'once', repeat_day: 1 })
+const stoppingID = ref('')
+const weekdays = ['周一','周二','周三','周四','周五','周六','周日']
+function recurrenceLabel(item: TodoItem) {
+  if (item.repeat_type === 'daily') return '每天'
+  if (item.repeat_type === 'weekly') return `每${weekdays[(item.repeat_day || 1) - 1]}`
+  if (item.repeat_type === 'monthly') return `每月${item.repeat_day}日`
+  return '单次'
+}
+async function stopRecurringTodo(item: TodoItem) {
+  if (!item.schedule_id || stoppingID.value) return
+  try { await ElMessageBox.confirm('停止整个重复任务，并取消该任务所有未完成条目？已完成记录保留。', '停止重复任务', {type:'warning',confirmButtonText:'停止重复',cancelButtonText:'取消'}) } catch { return }
+  stoppingID.value = item.schedule_id
+  try {
+    await request.post(`/acceptance-todos/manual-schedules/${encodeURIComponent(item.schedule_id)}/stop`)
+    detailVisible.value = false; await loadTodos(); ElMessage.success('已停止重复任务')
+  } catch { ElMessage.error('停止重复任务失败，请稍后重试') }
+  finally { stoppingID.value = '' }
+}
 const remainingCount = computed(() => items.value.length)
 
 function featurePreview(features: string[]) {
@@ -61,6 +82,7 @@ function toLocalDateTime(date: Date) {
 
 function openCreateDialog() {
   manualForm.value = {
+    repeat_type: 'once', repeat_day: 1,
     project_code: '',
     due_at: toLocalDateTime(new Date(Date.now() + 60 * 60 * 1000)),
     event_content: ''
@@ -80,6 +102,7 @@ function formatDateTime(value?: string) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -141,6 +164,8 @@ async function createManualTodo() {
     await request.post('/acceptance-todos/manual', {
       project_code: form.project_code,
       due_at: form.due_at,
+      repeat_type: form.repeat_type,
+      repeat_day: form.repeat_day,
       event_content: form.event_content.trim()
     })
     createVisible.value = false
@@ -157,7 +182,7 @@ async function createManualTodo() {
 async function completeTodo(item: TodoItem) {
   try {
     await ElMessageBox.confirm(
-      `确认已完成「${item.project_name || item.project_code}」的这项待办吗？`,
+      `确认已完成「${item.project_name || item.project_code}」的这项待办吗？${item.schedule_id ? '仅完成本期，后续周期仍会提醒。' : ''}`,
       '完成待办',
       {
         confirmButtonText: '确认完成',
@@ -184,7 +209,8 @@ async function completeTodo(item: TodoItem) {
       detailVisible.value = false
       selectedTodo.value = null
     }
-    ElMessage.success('待办已完成，后续不再提醒')
+    ElMessage.success(item.schedule_id ? '本期待办已完成，后续周期仍会提醒' : '待办已完成，后续不再提醒')
+    if (item.schedule_id) await loadTodos()
   } catch (error) {
     console.error('Failed to complete personal todo', error)
     ElMessage.error('完成待办失败，请稍后重试')
@@ -283,7 +309,7 @@ onMounted(() => {
             <div class="todo-card__meta">
               <span class="project-code">{{ item.project_code }}</span>
               <span class="todo-status" :class="{ 'todo-status--manual': item.todo_type === 'manual' }">
-                {{ item.todo_type === 'manual' ? '手动待办' : '验收跟进' }}
+                {{ item.schedule_id ? `重复 · ${recurrenceLabel(item)}` : item.todo_type === 'manual' ? '手动待办' : '验收跟进' }}
               </span>
             </div>
             <div class="due-chip">
@@ -307,7 +333,9 @@ onMounted(() => {
               <span>{{ item.notification_count ? `已提醒 ${item.notification_count} 次` : '尚未提醒' }}</span>
             </div>
             <div class="todo-card__actions">
+              <el-button v-if="item.schedule_id" link type="danger" size="small" :loading="stoppingID === item.schedule_id" @click.stop="stopRecurringTodo(item)" @keydown.stop>停止重复</el-button>
               <el-button
+                v-if="!item.schedule_id"
                 type="warning"
                 plain
                 :icon="CircleClose"
@@ -328,7 +356,7 @@ onMounted(() => {
                 @click.stop="completeTodo(item)"
                 @keydown.stop
               >
-                完成
+                {{ item.schedule_id ? '完成本期' : '完成' }}
               </el-button>
             </div>
           </div>
@@ -361,7 +389,7 @@ onMounted(() => {
           <div class="detail-header__tags">
             <span class="project-code">{{ selectedTodo.project_code }}</span>
             <span class="todo-status" :class="{ 'todo-status--manual': selectedTodo.todo_type === 'manual' }">
-              {{ selectedTodo.todo_type === 'manual' ? '手动待办' : '验收跟进' }}
+              {{ selectedTodo.schedule_id ? `重复 · ${recurrenceLabel(selectedTodo)}` : selectedTodo.todo_type === 'manual' ? '手动待办' : '验收跟进' }}
             </span>
             <span v-if="selectedTodo.previous_version_not_approved" class="previous-version-tag">上版未过审</span>
           </div>
@@ -399,8 +427,9 @@ onMounted(() => {
       <template #footer>
         <div class="detail-footer">
           <el-button @click="detailVisible = false">关闭</el-button>
+          <el-button v-if="selectedTodo?.schedule_id" type="danger" plain :loading="stoppingID === selectedTodo.schedule_id" @click="stopRecurringTodo(selectedTodo)">停止重复</el-button>
           <el-button
-            v-if="selectedTodo"
+            v-if="selectedTodo && !selectedTodo.schedule_id"
             type="warning"
             plain
             :icon="CircleClose"
@@ -418,7 +447,7 @@ onMounted(() => {
             :disabled="rejectingID === selectedTodo.id"
             @click="completeTodo(selectedTodo)"
           >
-            标记完成
+            {{ selectedTodo?.schedule_id ? '完成本期' : '标记完成' }}
           </el-button>
         </div>
       </template>
@@ -453,7 +482,18 @@ onMounted(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="提醒时间" required>
+        <el-form-item label="重复周期">
+          <el-select v-model="manualForm.repeat_type" style="width:100%" @change="manualForm.repeat_day = 1">
+            <el-option label="仅一次" value="once" /><el-option label="每天" value="daily" /><el-option label="每周" value="weekly" /><el-option label="每月" value="monthly" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="manualForm.repeat_type === 'weekly'" label="每周提醒日">
+          <el-select v-model="manualForm.repeat_day" style="width:100%"><el-option v-for="(day,index) in weekdays" :key="day" :label="day" :value="index + 1" /></el-select>
+        </el-form-item>
+        <el-form-item v-if="manualForm.repeat_type === 'monthly'" label="每月提醒日期">
+          <el-input-number v-model="manualForm.repeat_day" :min="1" :max="31" /><small style="margin-left:10px;color:#64748b">该月没有此日期时，在月末提醒</small>
+        </el-form-item>
+        <el-form-item :label="manualForm.repeat_type === 'once' ? '提醒时间' : '开始日期及提醒时刻（上海时区）'" required>
           <el-date-picker
             v-model="manualForm.due_at"
             type="datetime"
@@ -475,6 +515,7 @@ onMounted(() => {
             placeholder="例如：复核提审状态，并验证返回插屏和支付流程"
           />
         </el-form-item>
+        <p v-if="manualForm.repeat_type !== 'once'" class="create-dialog__hint">从开始日期起，按指定周期和时刻生成独立待办，每期发送一次飞书提醒。完成一期不停止后续周期。服务停机后会补发已生成但未发送的待办，不补刷所有错过的周期。</p>
       </el-form>
       <template #footer>
         <div class="detail-footer">

@@ -28,6 +28,37 @@ const authStore = useAuthStore()
 const loading = ref(false)
 const saving = ref(false)
 const statusUpdatingID = ref('')
+const selectedPayments = ref<PaymentRecord[]>([])
+const bulkUpdating = ref(false)
+const bulkProgress = ref('')
+
+async function bulkDeclarationStatus(target: PaymentRecord['corporate_declaration_status']) {
+  if (bulkUpdating.value || loading.value || saving.value || statusUpdatingID.value || !selectedPayments.value.length) return
+  const selected = [...selectedPayments.value]
+  const eligible = selected.filter(item => item.corporate_declaration_status !== target && item.corporate_declaration_status !== '申报完成')
+  const skipped = selected.length - eligible.length
+  if (!eligible.length) { ElMessage.info('所选记录均已是目标状态或已申报完成，无需修改'); return }
+  try { await ElMessageBox.confirm(`将 ${eligible.length} 条支付记录的对公申报状态改为“${target}”，并逐条同步飞书。${skipped ? `另有 ${skipped} 条相同状态或已申报完成的记录将跳过。` : ''}`, '确认批量修改', { type: 'warning', confirmButtonText: '确认修改', cancelButtonText: '取消' }) }
+  catch { return }
+  bulkUpdating.value = true
+  let saved = 0, syncFailed = 0
+  const errors: string[] = []
+  try {
+    for (let i = 0; i < eligible.length; i++) {
+      const item = eligible[i]!
+      bulkProgress.value = `${i + 1} / ${eligible.length}`
+      try {
+        const response = await request.patch(`/payment-records/${item.id}/status`, { field: 'corporate_declaration_status', status: target, expected_status: item.corporate_declaration_status || '未发起' }, { timeout: 200000 }) as { feishu_sync_success: boolean }
+        saved++
+        if (!response.feishu_sync_success) { syncFailed++; errors.push(`${item.payer} · ${item.consumer_app}（${item.id}）：状态已保存，飞书同步失败`) }
+      } catch (error: any) { errors.push(`${item.payer} · ${item.consumer_app}（${item.id}）：${errorMessage(error, '请求失败，请刷新确认最终状态')}`) }
+    }
+  } finally {
+    bulkUpdating.value = false; bulkProgress.value = ''; selectedPayments.value = []
+    await loadRecords()
+  }
+  await ElMessageBox.alert(`本地已修改 ${saved} 条；飞书同步成功 ${saved - syncFailed} 条，同步失败 ${syncFailed} 条；操作失败 ${eligible.length - saved} 条；跳过 ${skipped} 条。${errors.length ? '\n\n' + errors.join('\n') : ''}`, '批量修改结果', { type: errors.length ? 'warning' : 'success', confirmButtonText: '知道了', customClass: 'payment-bulk-result' })
+}
 
 const records = ref<PaymentRecord[]>([])
 const total = ref(0)
@@ -65,6 +96,7 @@ function errorMessage(error: any, fallback: string) {
 }
 
 async function loadRecords() {
+  if (bulkUpdating.value) return
   loading.value = true
   try {
     const response = (await request.get('/payment-records', {
@@ -154,7 +186,7 @@ function openEditFromDetail(record: PaymentRecord) {
 async function saveQuickStatus(record: PaymentRecord, field: PaymentStatusField, status: string) {
   const response = await request.patch(`/payment-records/${record.id}/status`, {
     field, status, expected_status: record[field] || (field === 'refund_status' ? '未退款' : '未发起')
-  }, { timeout: 45000 }) as { record: PaymentRecord; feishu_sync_success: boolean }
+  }, { timeout: 200000 }) as { record: PaymentRecord; feishu_sync_success: boolean }
   records.value = records.value.map(item => item.id === record.id ? response.record : item)
   if (selectedRecord.value?.id === record.id) selectedRecord.value = response.record
   if (response.feishu_sync_success) {
@@ -208,13 +240,15 @@ async function submitPayment(formData: PaymentForm) {
       consumer_app: formData.consumer_app.trim(),
       refund_status: formData.refund_status,
       corporate_declaration_status: formData.corporate_declaration_status,
-      remark: formData.remark.trim()
+      corporate_order_no: formData.corporate_order_no.trim(),
+      remark: formData.remark.trim(),
+      attachments: formData.attachments
     }
 
     if (editingRecord.value?.id) {
       const response = (await request.put(
         `/payment-records/${editingRecord.value.id}`,
-        payload
+        payload, { timeout: 200000 }
       )) as { feishu_sync_success?: boolean }
       feishuSyncSucceeded = response.feishu_sync_success !== false
       if (!feishuSyncSucceeded) {
@@ -223,7 +257,7 @@ async function submitPayment(formData: PaymentForm) {
         ElMessage.success('支付记录已更新并成功同步飞书')
       }
     } else {
-      const response = (await request.post('/payment-records', payload)) as {
+      const response = (await request.post('/payment-records', payload, { timeout: 200000 })) as {
         feishu_sync_success?: boolean
       }
       feishuSyncSucceeded = response.feishu_sync_success !== false
@@ -307,10 +341,18 @@ onMounted(() => {
     />
 
     <!-- 数据明细表格 -->
+    <div class="payment-bulk-toolbar" v-if="selectedPayments.length || bulkUpdating">
+      <span>已选择 <strong>{{ selectedPayments.length }}</strong> 条（当前页）</span>
+      <el-dropdown trigger="click" :disabled="bulkUpdating || loading || saving || Boolean(statusUpdatingID)" @command="bulkDeclarationStatus">
+        <el-button type="primary" plain :loading="bulkUpdating">{{ bulkUpdating ? `正在修改 ${bulkProgress}` : '批量修改对公申报状态' }}</el-button>
+        <template #dropdown><el-dropdown-menu><el-dropdown-item v-for="status in ['未发起', '已发起', '申报完成']" :key="status" :command="status">{{ status }}</el-dropdown-item></el-dropdown-menu></template>
+      </el-dropdown>
+      <small>已申报完成的记录不回退；相同状态自动跳过</small>
+    </div>
     <PaymentTable
       :records="records"
       :total="total"
-      :loading="loading"
+      :loading="loading || bulkUpdating"
       :status-updating-id="statusUpdatingID"
       v-model:current-page="filters.page"
       v-model:page-size="filters.page_size"
@@ -319,6 +361,7 @@ onMounted(() => {
       @edit="openEdit"
       @refund="confirmRefund"
       @declaration-change="changeDeclarationStatus"
+      @selection-change="selectedPayments = $event"
     />
 
     <!-- 新增 / 编辑弹窗 -->
@@ -340,6 +383,8 @@ onMounted(() => {
 </template>
 
 <style scoped>
+:global(.payment-bulk-result .el-message-box__message){white-space:pre-wrap;max-height:50vh;overflow:auto;overflow-wrap:anywhere}
+.payment-bulk-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:12px 18px;border:1px solid #dbeafe;border-radius:12px;background:#f0f7ff;font-size:13px;color:#334155}.payment-bulk-toolbar strong{color:#2563eb}.payment-bulk-toolbar small{color:#64748b}
 .payment-records-page {
   min-height: 100%;
   padding: 24px 32px 40px;

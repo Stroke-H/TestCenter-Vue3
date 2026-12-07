@@ -76,11 +76,11 @@ func UpdatePaymentRecordStatusHandler(c *gin.Context) {
 	err = tx.QueryRowContext(ctx, `SELECT id, payment_time, payer, amount, currency, payment_method,
 		consumer_app, refund_status, corporate_declaration_status, remark, created_by_id,
 		created_by_name, created_at, updated_at, feishu_record_id, feishu_sync_status,
-		feishu_sync_error, feishu_synced_at FROM payment_records WHERE id = ? FOR UPDATE`, id).Scan(
+		feishu_sync_error, feishu_synced_at, corporate_order_no FROM payment_records WHERE id = ? FOR UPDATE`, id).Scan(
 		&record.ID, &record.PaymentTime, &record.Payer, &record.Amount, &record.Currency, &record.PaymentMethod,
 		&record.ConsumerApp, &record.RefundStatus, &record.DeclarationStatus, &record.Remark, &record.CreatedByID,
 		&record.CreatedByName, &record.CreatedAt, &record.UpdatedAt, &record.FeishuRecordID, &record.FeishuSyncStatus,
-		&record.FeishuSyncError, &syncedAt)
+		&record.FeishuSyncError, &syncedAt, &record.CorporateOrderNo)
 	if err == sql.ErrNoRows {
 		c.JSON(http.StatusNotFound, gin.H{"error": "支付记录不存在"})
 		return
@@ -124,7 +124,12 @@ func UpdatePaymentRecordStatusHandler(c *gin.Context) {
 		value := paymentRecordAPITime(syncedAt.Time)
 		record.FeishuSyncedAt = &value
 	}
-	syncCtx, syncCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	record.Attachments, err = loadPaymentAttachments(ctx, record.ID)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "状态已保存，但读取附件失败，请刷新"})
+		return
+	}
+	syncCtx, syncCancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer syncCancel()
 	result, syncErr := syncPaymentRecordToFeishu(syncCtx, record)
 	applyPaymentRecordFeishuSyncResult(id, result, syncErr)

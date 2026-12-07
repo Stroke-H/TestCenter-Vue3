@@ -9,6 +9,8 @@ import {
   ArrowDown,
   Loading
 } from '@element-plus/icons-vue'
+import { ref, watch } from 'vue'
+import type { TableInstance } from 'element-plus'
 import type { PaymentRecord } from '../types'
 import { formatDateTime, formatAmount } from '../types'
 
@@ -29,7 +31,10 @@ const emit = defineEmits<{
   (e: 'edit', record: PaymentRecord): void
   (e: 'refund', record: PaymentRecord): void
   (e: 'declaration-change', record: PaymentRecord, status: PaymentRecord['corporate_declaration_status']): void
+  (e: 'selection-change', records: PaymentRecord[]): void
 }>()
+const tableRef = ref<TableInstance>()
+watch(() => props.records, () => { tableRef.value?.clearSelection(); emit('selection-change', []) })
 
 function payerInitial(name: string) {
   if (!name) return '?'
@@ -48,7 +53,8 @@ function parseAppInfo(appName: string) {
   return { name: appName, platform: '' }
 }
 
-function handleRowClick(row: PaymentRecord) {
+function handleRowClick(row: PaymentRecord, column: { type?: string } | undefined) {
+  if (column?.type === 'selection') return
   emit('view-detail', row)
 }
 
@@ -70,13 +76,16 @@ function declarationOptions(record: PaymentRecord) {
     </div>
 
     <el-table
+      ref="tableRef"
       v-loading="loading"
       :data="records"
       row-key="id"
       class="custom-payment-table"
       highlight-current-row
       @row-click="handleRowClick"
+      @selection-change="(rows: PaymentRecord[]) => emit('selection-change', rows)"
     >
+      <el-table-column type="selection" width="48" fixed="left" />
       <!-- 支付时间 -->
       <el-table-column label="支付时间" min-width="170">
         <template #default="{ row }">

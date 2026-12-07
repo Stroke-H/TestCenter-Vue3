@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { CreditCard } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { buildBackendUrl } from '@/utils/runtimeUrl'
 import type { PaymentForm, PaymentRecord } from '../types'
+import PaymentCorporateOrderField from './PaymentCorporateOrderField.vue'
 import {
   paymentMethods,
   presetAmounts,
@@ -27,8 +30,42 @@ const formRef = ref<FormInstance>()
 const isEdit = computed(() => Boolean(props.editingRecord?.id))
 const amountPreset = ref('3.99')
 const consumerAppPreset = ref('ShortsWave - iOS')
+const uploading = ref(false)
+const corporateOrderLoading = shallowRef(false)
+const settlementMonth = computed(() => Number(form.value.payment_time.slice(5, 7)) || '—')
+async function uploadImages(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || []); input.value = ''
+  await uploadFiles(files)
+}
+function pasteImages(event: ClipboardEvent) {
+  const files = Array.from(event.clipboardData?.items || [])
+    .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+    .map(item => item.getAsFile()).filter((file): file is File => file !== null)
+  if (!files.length) return // Ordinary text paste in payer/remark fields remains unchanged.
+  event.preventDefault(); event.stopPropagation()
+  void uploadFiles(files)
+}
+async function uploadFiles(files: File[]) {
+  if (!files.length) return
+  if (uploading.value || props.saving) { ElMessage.info('正在上传或保存，请稍后再粘贴'); return }
+  if (files.length + form.value.attachments.length > 5) { ElMessage.warning('最多添加5张图片'); return }
+  uploading.value = true
+  try {
+    for (const file of files) {
+      if (!['image/jpeg','image/png','image/gif','image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) throw new Error('请选择5MB以内的PNG、JPEG、GIF、WebP图片')
+      const payload = new FormData(); payload.append('file', file)
+      const response = await fetch(buildBackendUrl('/api/payment-records/attachments'), { method: 'POST', credentials: 'include', body: payload })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || '图片上传失败')
+      form.value.attachments.push(data)
+    }
+  } catch (error: any) { ElMessage.error(error.message || '图片上传失败') }
+  finally { uploading.value = false }
+}
 
 const form = ref<PaymentForm>({
+  attachments: [],
   payment_time: '',
   payer: '',
   amount: 3.99,
@@ -36,6 +73,7 @@ const form = ref<PaymentForm>({
   consumer_app: 'ShortsWave - iOS',
   refund_status: '未退款',
   corporate_declaration_status: '未发起',
+  corporate_order_no: '',
   remark: ''
 })
 
@@ -46,7 +84,8 @@ const rules: FormRules<PaymentForm> = {
     { max: 255, message: '支付人不能超过 255 个字符', trigger: 'blur' }
   ],
   amount: [{ required: true, message: '请填写支付金额', trigger: 'change' }],
-  consumer_app: [{ required: true, message: '请选择或填写消费应用', trigger: 'change' }]
+  consumer_app: [{ required: true, message: '请选择或填写消费应用', trigger: 'change' }],
+  corporate_order_no: [{ max: 128, message: '对公单号不能超过 128 个字符', trigger: 'blur' }]
 }
 
 function toLocalDateTime(date: Date) {
@@ -61,6 +100,7 @@ watch(
     if (props.editingRecord) {
       const rec = props.editingRecord
       form.value = {
+        attachments: [...(rec.attachments || [])],
         payment_time: toLocalDateTime(new Date(rec.payment_time)),
         payer: rec.payer,
         amount: Number(rec.amount),
@@ -68,6 +108,7 @@ watch(
         consumer_app: rec.consumer_app,
         refund_status: rec.refund_status || '未退款',
         corporate_declaration_status: rec.corporate_declaration_status || '未发起',
+        corporate_order_no: rec.corporate_order_no || '',
         remark: rec.remark || ''
       }
       const amountStr = Number(rec.amount).toFixed(2)
@@ -77,6 +118,7 @@ watch(
         : 'custom'
     } else {
       form.value = {
+        attachments: [],
         payment_time: toLocalDateTime(new Date()),
         payer: props.defaultPayer || '',
         amount: 3.99,
@@ -84,6 +126,7 @@ watch(
         consumer_app: 'ShortsWave - iOS',
         refund_status: '未退款',
         corporate_declaration_status: '未发起',
+        corporate_order_no: '',
         remark: ''
       }
       amountPreset.value = '3.99'
@@ -114,6 +157,7 @@ function selectAppChip(app: string) {
 }
 
 async function handleConfirm() {
+  if (uploading.value || corporateOrderLoading.value || props.saving) return
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
@@ -129,6 +173,9 @@ async function handleConfirm() {
     align-center
     destroy-on-close
     class="payment-modal-dialog"
+    :close-on-click-modal="!uploading && !saving"
+    :close-on-press-escape="!uploading && !saving"
+    :show-close="!uploading && !saving"
     @update:model-value="(val: boolean) => emit('update:visible', val)"
   >
     <!-- 头部说明卡片 -->
@@ -148,6 +195,7 @@ async function handleConfirm() {
       :rules="rules"
       label-position="top"
       class="payment-form-body"
+      @paste.capture="pasteImages"
     >
       <!-- 分区 1: 交易基础属性 -->
       <div class="form-section-header">
@@ -249,6 +297,15 @@ async function handleConfirm() {
       </div>
 
       <!-- 分区 2: 消费应用与业务详情 -->
+      <PaymentCorporateOrderField
+        v-model="form.corporate_order_no"
+        :visible="visible"
+        :editing="isEdit"
+        :payment-time="form.payment_time"
+        :disabled="saving"
+        @loading-change="corporateOrderLoading = $event"
+      />
+
       <div class="form-section-header">
         <span class="section-num">02</span>
         <span class="section-title">消费应用与补充说明</span>
@@ -294,17 +351,31 @@ async function handleConfirm() {
           maxlength="2000"
           show-word-limit
           resize="none"
-          placeholder="可在此记录支付用途、测试关联需求、对公报销单号或补充说明..."
+          placeholder="可在此记录支付用途、测试关联需求或补充说明..."
         />
+      </el-form-item>
+      <el-form-item label="结算月份"><el-tag type="info">{{ settlementMonth }} 月 · 根据支付时间自动计算</el-tag></el-form-item>
+      <el-form-item label="附件图片（选填）">
+        <div class="payment-attachments" tabindex="0" role="group" aria-label="附件图片粘贴区域">
+          <div class="payment-paste-hint">点击此处后按 ⌘V / Ctrl+V，直接粘贴截图或复制的图片</div>
+          <div v-for="(attachment, index) in form.attachments" :key="attachment.id" class="payment-attachment">
+            <el-image :src="buildBackendUrl(attachment.url)" :preview-src-list="form.attachments.map(item => buildBackendUrl(item.url))" :initial-index="index" preview-teleported fit="cover" style="width:80px;height:80px;border-radius:8px" />
+            <span :title="attachment.name">{{ attachment.name }}</span>
+            <el-button link type="danger" :disabled="saving || uploading" @click="form.attachments.splice(index, 1)">移除</el-button>
+          </div>
+          <label class="payment-upload" v-if="form.attachments.length < 5">{{ uploading ? '上传中…' : '＋ 添加图片' }}<input type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple :disabled="saving || uploading" @change="uploadImages" /></label>
+          <small>支持直接粘贴，也可选择文件。最多5张，每张不超过5MB；保存后同步到飞书表格的“附件”字段。</small>
+        </div>
       </el-form-item>
     </el-form>
 
     <template #footer>
       <div class="dialog-actions-footer">
-        <el-button @click="emit('update:visible', false)">取消</el-button>
+        <el-button :disabled="uploading || saving" @click="emit('update:visible', false)">取消</el-button>
         <el-button
           type="primary"
           :loading="saving"
+          :disabled="uploading || corporateOrderLoading"
           @click="handleConfirm"
         >
           {{ isEdit ? '保存修改' : '确认新增并同步' }}
@@ -315,6 +386,8 @@ async function handleConfirm() {
 </template>
 
 <style scoped>
+.payment-paste-hint{width:100%;padding:14px;border:1px dashed #93c5fd;border-radius:10px;background:#f0f7ff;color:#2563eb;font-size:12px;text-align:center}.payment-attachments:focus-visible{outline:2px solid #93c5fd;outline-offset:5px;border-radius:10px}
+.payment-attachments{display:flex;gap:12px;flex-wrap:wrap;width:100%}.payment-attachment{display:flex;flex-direction:column;align-items:center;gap:4px;width:90px}.payment-attachment>span{font-size:11px;max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.payment-upload{display:flex;align-items:center;justify-content:center;min-height:80px;padding:0 18px;border:1px dashed #94a3b8;border-radius:10px;color:#2563eb;background:#f8fafc;cursor:pointer}.payment-upload input{display:none}.payment-attachments small{width:100%;color:#94a3b8}
 .modal-intro-card {
   display: flex;
   align-items: center;

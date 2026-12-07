@@ -17,6 +17,8 @@ import (
 const (
 	defaultPaymentRecordFeishuWikiToken = ""
 	defaultPaymentRecordFeishuTableID   = ""
+	paymentRecordScreenshotField        = "支付截图"
+	paymentRecordCorporateOrderField    = "对公单号"
 )
 
 var paymentRecordFeishuSchemaMu sync.Mutex
@@ -141,13 +143,21 @@ func renamePaymentRecordFeishuPrimaryField(ctx context.Context, tenantToken, app
 	return err
 }
 
-func ensurePaymentRecordFeishuSchema(ctx context.Context, tenantToken, appToken, tableID string) (string, error) {
+func ensurePaymentRecordFeishuSchema(ctx context.Context, tenantToken, appToken, tableID string, requireCorporateOrder bool) (string, error) {
 	paymentRecordFeishuSchemaMu.Lock()
 	defer paymentRecordFeishuSchemaMu.Unlock()
+	if err := validatePaymentRecordFeishuTarget(ctx, tenantToken, appToken, tableID); err != nil {
+		return "", err
+	}
 
 	fields, err := listPaymentRecordFeishuFields(ctx, tenantToken, appToken, tableID)
 	if err != nil {
 		return "", err
+	}
+	if requireCorporateOrder {
+		if err := validatePaymentCorporateOrderFeishuField(fields); err != nil {
+			return "", err
+		}
 	}
 	primaryName := ""
 	existing := make(map[string]struct{}, len(fields))
@@ -173,6 +183,8 @@ func ensurePaymentRecordFeishuSchema(ctx context.Context, tenantToken, appToken,
 		{Name: "支付时间", Type: 5},
 		{Name: "支付人", Type: 1},
 		{Name: "支付金额", Type: 2},
+		{Name: "结算月份", Type: 2},
+		{Name: paymentRecordScreenshotField, Type: 17},
 		{Name: "币种", Type: 1},
 		{Name: "支付方式", Type: 1},
 		{Name: "消费应用", Type: 1},
@@ -185,6 +197,13 @@ func ensurePaymentRecordFeishuSchema(ctx context.Context, tenantToken, appToken,
 	}
 	for _, definition := range definitions {
 		if _, ok := existing[definition.Name]; ok {
+			if definition.Name == "结算月份" || definition.Name == paymentRecordScreenshotField {
+				for _, field := range fields {
+					if field.FieldName == definition.Name && field.Type != definition.Type {
+						return "", fmt.Errorf("飞书字段“%s”类型不正确，请设置为%s", definition.Name, map[string]string{"结算月份": "数字", paymentRecordScreenshotField: "附件"}[definition.Name])
+					}
+				}
+			}
 			continue
 		}
 		if err := createPaymentRecordFeishuField(ctx, tenantToken, appToken, tableID, definition.Name, definition.Type); err != nil {
@@ -200,11 +219,12 @@ func paymentRecordFeishuTitle(record PaymentRecord) string {
 }
 
 func paymentRecordFeishuFields(record PaymentRecord, primaryName string) map[string]interface{} {
-	return map[string]interface{}{
+	fields := map[string]interface{}{
 		primaryName: paymentRecordFeishuTitle(record),
 		"支付时间":      record.PaymentTime.UnixMilli(),
 		"支付人":       record.Payer,
 		"支付金额":      record.Amount,
+		"结算月份":      int(record.PaymentTime.In(paymentRecordLocation()).Month()),
 		"币种":        record.Currency,
 		"支付方式":      record.PaymentMethod,
 		"消费应用":      record.ConsumerApp,
@@ -214,6 +234,31 @@ func paymentRecordFeishuFields(record PaymentRecord, primaryName string) map[str
 		"平台创建人":     record.CreatedByName,
 		"平台记录ID":    record.ID,
 		"更新时间":      record.UpdatedAt.UnixMilli(),
+	}
+	if orderNo := strings.TrimSpace(record.CorporateOrderNo); orderNo != "" {
+		fields[paymentRecordCorporateOrderField] = orderNo
+	} else if record.clearCorporateOrderNo && strings.TrimSpace(record.FeishuRecordID) != "" {
+		fields[paymentRecordCorporateOrderField] = nil
+	}
+	return fields
+}
+
+// Only use the existing text column; do not create or convert remote fields.
+func validatePaymentCorporateOrderFeishuField(fields []paymentRecordFeishuField) error {
+	for _, field := range fields {
+		if field.FieldName == paymentRecordCorporateOrderField {
+			if field.Type != 1 {
+				return fmt.Errorf("飞书字段“对公单号”需要为文本类型，请检查指定支付表的字段配置")
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("指定支付表缺少“对公单号”文本字段，请添加后重试同步")
+}
+
+func paymentRecordFeishuSetScreenshots(fields map[string]interface{}, attachments []map[string]string) {
+	if attachments != nil {
+		fields[paymentRecordScreenshotField] = attachments
 	}
 }
 
@@ -227,11 +272,17 @@ func syncPaymentRecordToFeishu(ctx context.Context, record PaymentRecord) (payme
 		return paymentRecordFeishuResult{}, err
 	}
 	tableID := paymentRecordFeishuSetting("PAYMENT_RECORD_FEISHU_TABLE_ID", defaultPaymentRecordFeishuTableID)
-	primaryName, err := ensurePaymentRecordFeishuSchema(ctx, tenantToken, appToken, tableID)
+	requireCorporateOrder := strings.TrimSpace(record.CorporateOrderNo) != "" || record.clearCorporateOrderNo
+	primaryName, err := ensurePaymentRecordFeishuSchema(ctx, tenantToken, appToken, tableID, requireCorporateOrder)
 	if err != nil {
 		return paymentRecordFeishuResult{}, err
 	}
 	payload := map[string]interface{}{"fields": paymentRecordFeishuFields(record, primaryName)}
+	attachments, err := paymentAttachmentFeishuTokens(ctx, record.ID, tenantToken, appToken)
+	if err != nil {
+		return paymentRecordFeishuResult{}, err
+	}
+	paymentRecordFeishuSetScreenshots(payload["fields"].(map[string]interface{}), attachments)
 	method := http.MethodPost
 	apiURL := fmt.Sprintf("https://open.feishu.cn/open-apis/bitable/v1/apps/%s/tables/%s/records?client_token=%s",
 		url.PathEscape(appToken), url.PathEscape(tableID), url.QueryEscape(record.ID))

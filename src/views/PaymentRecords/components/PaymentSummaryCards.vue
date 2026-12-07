@@ -53,7 +53,7 @@ const monthAvgAmount = computed(() => {
               <span class="chip-dot"></span>
               虚拟卡专户
             </div>
-            <span class="card-number">•••• •••• •••• ••••</span>
+            <span class="card-number">4503 0600 0061 4964</span>
           </div>
           <span class="card-status-pill" :class="`is-${balanceStatus.tone}`">
             {{ balanceStatus.text }}

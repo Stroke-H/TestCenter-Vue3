@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
@@ -30,35 +31,41 @@ const (
 )
 
 type PaymentRecord struct {
-	ID                string     `json:"id"`
-	PaymentTime       time.Time  `json:"payment_time"`
-	Payer             string     `json:"payer"`
-	Amount            float64    `json:"amount"`
-	Currency          string     `json:"currency"`
-	PaymentMethod     string     `json:"payment_method"`
-	ConsumerApp       string     `json:"consumer_app"`
-	RefundStatus      string     `json:"refund_status"`
-	DeclarationStatus string     `json:"corporate_declaration_status"`
-	Remark            string     `json:"remark"`
-	CreatedByID       string     `json:"created_by_id"`
-	CreatedByName     string     `json:"created_by_name"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	FeishuRecordID    string     `json:"feishu_record_id"`
-	FeishuSyncStatus  string     `json:"feishu_sync_status"`
-	FeishuSyncError   string     `json:"feishu_sync_error"`
-	FeishuSyncedAt    *time.Time `json:"feishu_synced_at,omitempty"`
+	Attachments       []PaymentAttachment `json:"attachments"`
+	ID                string              `json:"id"`
+	PaymentTime       time.Time           `json:"payment_time"`
+	Payer             string              `json:"payer"`
+	Amount            float64             `json:"amount"`
+	Currency          string              `json:"currency"`
+	PaymentMethod     string              `json:"payment_method"`
+	ConsumerApp       string              `json:"consumer_app"`
+	RefundStatus      string              `json:"refund_status"`
+	DeclarationStatus string              `json:"corporate_declaration_status"`
+	CorporateOrderNo  string              `json:"corporate_order_no"`
+	Remark            string              `json:"remark"`
+	CreatedByID       string              `json:"created_by_id"`
+	CreatedByName     string              `json:"created_by_name"`
+	CreatedAt         time.Time           `json:"created_at"`
+	UpdatedAt         time.Time           `json:"updated_at"`
+	FeishuRecordID    string              `json:"feishu_record_id"`
+	FeishuSyncStatus  string              `json:"feishu_sync_status"`
+	FeishuSyncError   string              `json:"feishu_sync_error"`
+	FeishuSyncedAt    *time.Time          `json:"feishu_synced_at,omitempty"`
+
+	clearCorporateOrderNo bool
 }
 
 type CreatePaymentRecordRequest struct {
-	PaymentTime       string  `json:"payment_time"`
-	Payer             string  `json:"payer"`
-	Amount            float64 `json:"amount"`
-	PaymentMethod     string  `json:"payment_method"`
-	ConsumerApp       string  `json:"consumer_app"`
-	RefundStatus      string  `json:"refund_status"`
-	DeclarationStatus string  `json:"corporate_declaration_status"`
-	Remark            string  `json:"remark"`
+	Attachments       []PaymentAttachment `json:"attachments"`
+	PaymentTime       string              `json:"payment_time"`
+	Payer             string              `json:"payer"`
+	Amount            float64             `json:"amount"`
+	PaymentMethod     string              `json:"payment_method"`
+	ConsumerApp       string              `json:"consumer_app"`
+	RefundStatus      string              `json:"refund_status"`
+	DeclarationStatus string              `json:"corporate_declaration_status"`
+	CorporateOrderNo  *string             `json:"corporate_order_no"`
+	Remark            string              `json:"remark"`
 }
 
 type PaymentRecordSummary struct {
@@ -113,6 +120,7 @@ func ensurePaymentRecordsTable(ctx context.Context) error {
 			consumer_app VARCHAR(255) NOT NULL DEFAULT '',
 			refund_status VARCHAR(16) NOT NULL DEFAULT '未退款',
 			corporate_declaration_status VARCHAR(32) NOT NULL DEFAULT '未发起',
+			corporate_order_no VARCHAR(128) NOT NULL DEFAULT '',
 			remark TEXT NOT NULL,
 			created_by_id VARCHAR(128) NOT NULL,
 			created_by_name VARCHAR(255) NOT NULL,
@@ -162,6 +170,8 @@ func ensurePaymentRecordsTable(ctx context.Context) error {
 		definition string
 	}{
 		{name: "refund_status", definition: "VARCHAR(16) NOT NULL DEFAULT '未退款' AFTER consumer_app"},
+		{name: "attachments_json", definition: "LONGTEXT NULL"},
+		{name: "corporate_order_no", definition: "VARCHAR(128) NOT NULL DEFAULT ''"},
 		{name: "corporate_declaration_status", definition: "VARCHAR(32) NOT NULL DEFAULT '未发起' AFTER refund_status"},
 		{name: "feishu_record_id", definition: "VARCHAR(128) NOT NULL DEFAULT '' AFTER updated_at"},
 		{name: "feishu_sync_status", definition: "VARCHAR(32) NOT NULL DEFAULT '未同步' AFTER feishu_record_id"},
@@ -179,7 +189,7 @@ func ensurePaymentRecordsTable(ctx context.Context) error {
 			}
 		}
 	}
-	return nil
+	return ensurePaymentAttachmentTable(ctx)
 }
 
 func parsePaymentRecordTime(value string) (time.Time, error) {
@@ -205,6 +215,13 @@ func normalizePaymentRecordRequest(request CreatePaymentRecordRequest) (CreatePa
 	request.RefundStatus = strings.TrimSpace(request.RefundStatus)
 	request.DeclarationStatus = strings.TrimSpace(request.DeclarationStatus)
 	request.Remark = strings.TrimSpace(request.Remark)
+	if request.CorporateOrderNo != nil {
+		value := strings.TrimSpace(*request.CorporateOrderNo)
+		if len([]rune(value)) > 128 {
+			return request, time.Time{}, fmt.Errorf("对公单号不能超过 128 个字符")
+		}
+		request.CorporateOrderNo = &value
+	}
 	if request.RefundStatus == "" {
 		request.RefundStatus = refundStatusPending
 	}
@@ -331,7 +348,7 @@ func ListPaymentRecordsHandler(c *gin.Context) {
 	rows, err := db.QueryContext(ctx, `SELECT id, payment_time, payer, amount, currency,
 		payment_method, consumer_app, refund_status, corporate_declaration_status, remark,
 		created_by_id, created_by_name, created_at, updated_at,
-		feishu_record_id, feishu_sync_status, feishu_sync_error, feishu_synced_at
+		feishu_record_id, feishu_sync_status, feishu_sync_error, feishu_synced_at, corporate_order_no
 		FROM payment_records WHERE `+where+` ORDER BY payment_time DESC, created_at DESC LIMIT ? OFFSET ?`, listArgs...)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -346,7 +363,7 @@ func ListPaymentRecordsHandler(c *gin.Context) {
 			&item.PaymentMethod, &item.ConsumerApp, &item.RefundStatus, &item.DeclarationStatus,
 			&item.Remark, &item.CreatedByID, &item.CreatedByName,
 			&item.CreatedAt, &item.UpdatedAt, &item.FeishuRecordID, &item.FeishuSyncStatus,
-			&item.FeishuSyncError, &syncedAt); err != nil {
+			&item.FeishuSyncError, &syncedAt, &item.CorporateOrderNo); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -362,6 +379,14 @@ func ListPaymentRecordsHandler(c *gin.Context) {
 	if err := rows.Err(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
+	}
+	rows.Close()
+	for i := range items {
+		items[i].Attachments, err = loadPaymentAttachments(ctx, items[i].ID)
+		if err != nil {
+			c.JSON(500, gin.H{"error": "读取支付附件失败"})
+			return
+		}
 	}
 	monthStart := time.Now().In(paymentRecordLocation())
 	monthStart = time.Date(monthStart.Year(), monthStart.Month(), 1, 0, 0, 0, 0, paymentRecordLocation())
@@ -409,31 +434,39 @@ func CreatePaymentRecordHandler(c *gin.Context) {
 		return
 	}
 	now := time.Now().In(paymentRecordLocation())
+	attachments, err := validatePaymentAttachments(ctx, request.Attachments, user.ID, "")
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	attachmentJSON, _ := json.Marshal(attachments)
 	creatorName := strings.TrimSpace(user.Nickname)
 	if creatorName == "" {
 		creatorName = user.Username
 	}
 	record := PaymentRecord{
-		ID: uuid.New().String(), PaymentTime: paymentTime, Payer: request.Payer,
+		Attachments: attachments,
+		ID:          uuid.New().String(), PaymentTime: paymentTime, Payer: request.Payer,
 		Amount: request.Amount, Currency: "USD", PaymentMethod: request.PaymentMethod,
 		ConsumerApp: request.ConsumerApp, RefundStatus: request.RefundStatus,
 		DeclarationStatus: request.DeclarationStatus, Remark: request.Remark,
-		CreatedByID: user.ID, CreatedByName: creatorName, CreatedAt: now, UpdatedAt: now,
+		CorporateOrderNo: paymentCorporateOrderNoValue(request.CorporateOrderNo),
+		CreatedByID:      user.ID, CreatedByName: creatorName, CreatedAt: now, UpdatedAt: now,
 		FeishuSyncStatus: feishuSyncStatusPending,
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO payment_records
 		(id, payment_time, payer, amount, currency, payment_method, consumer_app, refund_status,
 		 corporate_declaration_status, remark,
-		 created_by_id, created_by_name, created_at, updated_at, feishu_sync_status)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, record.ID, record.PaymentTime, record.Payer,
+		 created_by_id, created_by_name, created_at, updated_at, feishu_sync_status, attachments_json, corporate_order_no)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, record.ID, record.PaymentTime, record.Payer,
 		record.Amount, record.Currency, record.PaymentMethod, record.ConsumerApp, record.RefundStatus,
 		record.DeclarationStatus, record.Remark,
-		record.CreatedByID, record.CreatedByName, record.CreatedAt, record.UpdatedAt, record.FeishuSyncStatus)
+		record.CreatedByID, record.CreatedByName, record.CreatedAt, record.UpdatedAt, record.FeishuSyncStatus, string(attachmentJSON), record.CorporateOrderNo)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	syncCtx, syncCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	syncCtx, syncCancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer syncCancel()
 	syncResult, syncErr := syncPaymentRecordToFeishu(syncCtx, record)
 	applyPaymentRecordFeishuSyncResult(record.ID, syncResult, syncErr)
@@ -451,7 +484,8 @@ func CreatePaymentRecordHandler(c *gin.Context) {
 }
 
 func UpdatePaymentRecordHandler(c *gin.Context) {
-	if _, err := CurrentUserFromRequest(c); err != nil {
+	user, authErr := CurrentUserFromRequest(c)
+	if authErr != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "登录状态已失效，请重新登录"})
 		return
 	}
@@ -482,11 +516,32 @@ func UpdatePaymentRecordHandler(c *gin.Context) {
 		return
 	}
 	now := time.Now().In(paymentRecordLocation())
+	var attachmentJSON interface{}
+	if request.Attachments != nil {
+		attachments, err := validatePaymentAttachments(ctx, request.Attachments, user.ID, recordID)
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error()})
+			return
+		}
+		encoded, _ := json.Marshal(attachments)
+		attachmentJSON = string(encoded)
+		if len(attachments) == 0 {
+			var existing sql.NullString
+			if err := db.QueryRowContext(ctx, "SELECT attachments_json FROM payment_records WHERE id = ?", recordID).Scan(&existing); err != nil {
+				c.JSON(400, gin.H{"error": "支付记录不存在或读取附件失败"})
+				return
+			}
+			if !existing.Valid {
+				attachmentJSON = nil
+			}
+		}
+	}
 	result, err := db.ExecContext(ctx, `UPDATE payment_records SET payment_time = ?, payer = ?, amount = ?,
 		payment_method = ?, consumer_app = ?, refund_status = ?, corporate_declaration_status = ?,
-		remark = ?, updated_at = ? WHERE id = ?`, paymentTime, request.Payer, request.Amount,
+		remark = ?, updated_at = ?, attachments_json = COALESCE(?, attachments_json),
+		corporate_order_no = COALESCE(?, corporate_order_no) WHERE id = ?`, paymentTime, request.Payer, request.Amount,
 		request.PaymentMethod, request.ConsumerApp, request.RefundStatus, request.DeclarationStatus,
-		request.Remark, now, recordID)
+		request.Remark, now, attachmentJSON, request.CorporateOrderNo, recordID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -505,16 +560,20 @@ func UpdatePaymentRecordHandler(c *gin.Context) {
 	err = db.QueryRowContext(ctx, `SELECT id, payment_time, payer, amount, currency, payment_method,
 		consumer_app, refund_status, corporate_declaration_status, remark, created_by_id,
 		created_by_name, created_at, updated_at, feishu_record_id, feishu_sync_status,
-		feishu_sync_error, feishu_synced_at FROM payment_records WHERE id = ?`, recordID).Scan(
+		feishu_sync_error, feishu_synced_at, corporate_order_no FROM payment_records WHERE id = ?`, recordID).Scan(
 		&record.ID, &record.PaymentTime, &record.Payer, &record.Amount, &record.Currency,
 		&record.PaymentMethod, &record.ConsumerApp, &record.RefundStatus, &record.DeclarationStatus,
 		&record.Remark, &record.CreatedByID, &record.CreatedByName, &record.CreatedAt, &record.UpdatedAt,
-		&record.FeishuRecordID, &record.FeishuSyncStatus, &record.FeishuSyncError, &syncedAt)
+		&record.FeishuRecordID, &record.FeishuSyncStatus, &record.FeishuSyncError, &syncedAt, &record.CorporateOrderNo)
+	record.clearCorporateOrderNo = request.CorporateOrderNo != nil && *request.CorporateOrderNo == ""
+	record.PaymentTime = paymentRecordAPITime(record.PaymentTime)
+	record.CreatedAt = paymentRecordAPITime(record.CreatedAt)
+	record.UpdatedAt = paymentRecordAPITime(record.UpdatedAt)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	syncCtx, syncCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	syncCtx, syncCancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer syncCancel()
 	syncResult, syncErr := syncPaymentRecordToFeishu(syncCtx, record)
 	applyPaymentRecordFeishuSyncResult(record.ID, syncResult, syncErr)

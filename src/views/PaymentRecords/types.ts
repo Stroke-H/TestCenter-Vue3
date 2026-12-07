@@ -1,4 +1,6 @@
+export interface PaymentAttachment { id: string; name: string; url: string }
 export interface PaymentRecord {
+  attachments?: PaymentAttachment[]
   id: string
   payment_time: string
   payer: string
@@ -8,6 +10,7 @@ export interface PaymentRecord {
   consumer_app: string
   refund_status: '已退款' | '未退款'
   corporate_declaration_status: '未发起' | '已发起' | '申报完成'
+  corporate_order_no?: string
   remark: string
   created_by_id: string
   created_by_name: string
@@ -38,6 +41,7 @@ export interface PaymentListResponse {
 }
 
 export interface PaymentForm {
+  attachments: PaymentAttachment[]
   payment_time: string
   payer: string
   amount: number | undefined
@@ -45,6 +49,7 @@ export interface PaymentForm {
   consumer_app: string
   refund_status: '已退款' | '未退款'
   corporate_declaration_status: '未发起' | '已发起' | '申报完成'
+  corporate_order_no: string
   remark: string
 }
 
