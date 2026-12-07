@@ -40,6 +40,15 @@ export const buildBackendWsUrl = (path: string) => {
   return `${getBackendWsOrigin()}${normalizedPath}`
 }
 
+// A separate Origin contains native UI scripts; never reuse the platform port.
+export const buildCaptureNativeUrl = (port: number) => {
+  if (!Number.isInteger(port) || port < 19080 || port >= 20080) throw new Error('原生视图端口不合法')
+  const origin = new URL(buildBackendUrl('/'))
+  if (origin.protocol !== 'http:') throw new Error('当前原生视图仅支持局域网 HTTP，独立 HTTPS 源尚未配置')
+  origin.port = String(port)
+  return trimTrailingSlash(origin.toString())
+}
+
 export const normalizeBackendUrl = (value: string) => {
   if (!value) return value
 

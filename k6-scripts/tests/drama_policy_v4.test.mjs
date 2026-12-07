@@ -14,17 +14,19 @@ test('all fifteen nonempty coin subsets; non-whitelist extras ignored but other 
  assert.equal(group(meta(),['ShortsWave 组','ReelsDrama组'],true,true).length,0);
  for(const gs of [['ShortsWave 组','IAA组'],['TT_IAP_媒资库组']])assert.ok(group(meta(),gs,true,true).length);
 });
-test('ad: exclusive Minis OR seven nonempty traditional group subsets',()=>{
- const m=meta({unlockType:'ad'}),gs=['IAA 组','漫剧产品组 - IAA','网赚短剧'];assert.equal(group(m,['TT-Minis 分销组'],true,true).length,0);
- for(let n=0;n<8;n++)assert.equal(group(m,gs.filter((_,i)=>n&(1<<i)),true,true).length===0,n!==0);
+test('ad: all fifteen nonempty subsets of Minis/IAA/comic/earnings are allowed',()=>{
+ const m=meta({unlockType:'ad'}),gs=['TT-Minis 分销组','IAA 组','漫剧产品组 - IAA','网赚短剧'];
+ for(let n=0;n<16;n++)assert.equal(group(m,gs.filter((_,i)=>n&(1<<i)),true,true).length===0,n!==0,`ad subset ${n}`);
+ assert.equal(group(m,['tt-minis 分销组','漫剧产品组-IAA'],true,true).length,0);
  assert.equal(group(m,['IAA组','AIGC组'],true,true).length,0);
- for(const gs of [['TT-Minis 分销组','IAA组'],['IAA组','ShortsWave 组'],['AIGC组'],['TT_IAA_媒资库组']])assert.ok(group(m,gs,true,true).length);
+ for(const names of [['TT-Minis 分销组','ShortsWave 组'],['IAA组','ShortsWave 组'],['AIGC组'],['TT_IAA_媒资库组'],[...gs,'TT_IAP_媒资库组']])assert.ok(group(m,names,true,true).length);
 });
 test('38251 example and exclusivity ignore only known non-whitelist memberships',()=>{
  const m=meta({unlockType:'ad',cnName:'AI-室友契约-AIGC202605210074-AI西配(IAA)'});
  assert.equal(group(m,['IAA 组','漫剧产品组-IAA','网赚短剧','外部联运组'],true,true).length,0);
  assert.equal(group(m,['TT-Minis 分销组','外部联运组'],true,true).length,0);
- assert.ok(group(m,['TT-Minis 分销组','IAA 组','外部联运组'],true,true).length);
+ assert.equal(group(m,['TT-Minis 分销组','IAA 组','外部联运组'],true,true).length,0);
+ assert.equal(group(m,['TT-Minis 分销组','IAA 组','漫剧产品组-IAA','网赚短剧','外部联运组'],true,true).length,0);
  for(const [x,target]of [[{cnName:'剧-DS媒资库',unlockType:'ad'},'TT_IAA_分销_媒资库'],[{cnName:'剧(媒资库)',unlockType:'coin'},'TT_IAP_媒资库组'],[{cnName:'剧媒资库(IAA)',unlockType:'ad'},'TT_IAA_媒资库组'],[{copyright:'番茄内供',unlockType:'ad'},'ShortsWave 组']]) {
   assert.equal(group(meta(x),[target,'外部联运组'],true,true).length,0);
   const other=target==='IAA组'?'ShortsWave 组':'IAA组';assert.ok(group(meta(x),[target,other,'外部联运组'],true,true).length);

@@ -376,6 +376,7 @@ func (job *dramaRunJob) execute(ctx context.Context, rootDir string, env []strin
 		return
 	}
 
+	runBannerSnapshotAppend(ctx, job.environment, rootDir, reportDir, job.publishLog)
 	reportFile, reportURL, err := snapshotDramaReport(rootDir, reportDir, job.id)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -1032,6 +1033,9 @@ func RunK6TestHandler(c *gin.Context) {
 				ws.WriteMessage(websocket.TextMessage, []byte("EXECUTION_STATUS:failed:drama retry failed"))
 				return
 			}
+			runBannerSnapshotAppend(c.Request.Context(), environment, rootDir, reportDir, func(message string) {
+				ws.WriteMessage(websocket.TextMessage, []byte(message))
+			})
 		}
 
 		ws.WriteMessage(websocket.TextMessage, []byte("\nExecution completed successfully."))

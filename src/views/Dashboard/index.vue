@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from 'vue'
 import * as Icons from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { usePermissionStore } from '@/stores'
@@ -40,6 +40,9 @@ const recentTools = ref<RecentTool[]>([])
 const projectTreeDescription = '项目记录，快速查看测试时间与需求点'
 
 const normalizeRecentTool = (tool: RecentTool): RecentTool => {
+  if (tool.id === 'network-capture' || tool.path === '/network_capture') {
+    return { ...tool, permissionKey: 'dashboard.network_capture.visible', path: '/network_capture' }
+  }
   if (tool.id === 'push-test' || tool.name === '推送测试') {
     return {
       ...tool,
@@ -62,6 +65,9 @@ const normalizeRecentTool = (tool: RecentTool): RecentTool => {
 }
 
 const canAccessRecentTool = (tool: RecentTool) => {
+  if (tool.id === 'network-capture' || tool.path === '/network_capture') {
+    return permissionStore.canAccess('dashboard.network_capture.visible')
+  }
   if (tool.id === 'acceptance-project-tree' || tool.path === '/test_process/project_tree') {
     return permissionStore.canAccess('dashboard.project_tree.visible')
   }
@@ -194,6 +200,28 @@ const apiTools = ref<ToolDef[]>([
     statusIndicator: 'ready'
   },
   {
+    id: 'ios-app-logs',
+    name: 'iOS APP 日志',
+    description: '连接 iOS APP 日志地址，实时解析运行与网络日志',
+    iconName: 'Iphone',
+    iconColor: '#0284c7',
+    iconBg: 'rgba(2, 132, 199, 0.11)',
+    path: '/ios_app_logs',
+    permissionKey: 'dashboard.com_api_commit.visible',
+    statusIndicator: 'ready'
+  },
+  {
+    id: 'drama-lookup',
+    name: '剧集查询',
+    description: '用剧集编号或长 ID 查找 BytePlus 媒资库分组和剧集信息',
+    iconName: 'Search',
+    iconColor: '#4f46e5',
+    iconBg: 'rgba(79, 70, 229, 0.1)',
+    path: '/drama_lookup',
+    permissionKey: 'dashboard.com_api_commit.visible',
+    statusIndicator: 'ready'
+  },
+  {
     id: 'rest-client',
     name: 'REST 客户端',
     description: '快速 API 调试与测试工具。',
@@ -300,6 +328,24 @@ const perfTools = ref<ToolDef[]>([
 ])
 
 const canShowApiTools = computed(() => permissionStore.canAccess('dashboard.com_api_commit.visible'))
+const visibleApiTools = computed(() => apiTools.value.filter(tool => permissionStore.canAccess(tool.permissionKey || 'dashboard.com_api_commit.visible')))
+const captureTool: ToolDef = {
+  id: 'network-capture', name: '网络抓包', description: '独立会话抓取网络请求，查看请求、响应与原始流量归档',
+  iconName: 'Connection', iconColor: '#6366f1', iconBg: 'rgba(99, 102, 241, 0.1)',
+  path: '/network_capture', permissionKey: 'dashboard.network_capture.visible', statusIndicator: 'ready'
+}
+// Break at the next grid row after Push Test, independently of responsive columns.
+const canShowCapture = computed(() => permissionStore.canAccess(captureTool.permissionKey))
+const apiColumns = shallowRef(4)
+const updateApiColumns = () => { apiColumns.value = window.innerWidth <= 640 ? 1 : window.innerWidth <= 1100 ? 2 : 4 }
+onMounted(() => { updateApiColumns(); window.addEventListener('resize', updateApiColumns) })
+onBeforeUnmount(() => window.removeEventListener('resize', updateApiColumns))
+const captureAfterID = computed(() => {
+  const index = visibleApiTools.value.findIndex(tool => tool.id === 'push-test')
+  if (index < 0) return ''
+  const rowEnd = Math.min(visibleApiTools.value.length - 1, (Math.floor(index / apiColumns.value) + 1) * apiColumns.value - 1)
+  return visibleApiTools.value[rowEnd]?.id
+})
 const canShowTestProcess = computed(() => permissionStore.canAccess('dashboard.test_process.visible'))
 const canShowProjectTree = computed(() => permissionStore.canAccess('dashboard.project_tree.visible'))
 const canShowSandboxAccounts = computed(() => permissionStore.canAccess('dashboard.sandbox_accounts.visible'))
@@ -374,7 +420,7 @@ const canShowVideoPlayer = computed(() => permissionStore.canAccess('dashboard.v
     </div>
 
     <!-- ========== API Tools ========== -->
-    <div v-if="canShowApiTools" class="section">
+    <div v-if="canShowApiTools || canShowCapture" class="section">
       <div class="section-header">
         <div class="section-title-row">
           <div class="section-icon section-icon--indigo">
@@ -384,10 +430,9 @@ const canShowVideoPlayer = computed(() => permissionStore.canAccess('dashboard.v
         </div>
       </div>
 
-      <div class="card-grid card-grid--4">
+      <div class="card-grid card-grid--4 capture-api-grid">
+        <template v-for="tool in visibleApiTools" :key="tool.id">
         <div
-          v-for="tool in apiTools"
-          :key="tool.id"
           class="tool-card"
         >
           <div class="tool-card__top">
@@ -410,6 +455,17 @@ const canShowVideoPlayer = computed(() => permissionStore.canAccess('dashboard.v
             </div>
             <a href="#" class="open-link" @click.prevent="handleLaunch(tool)">打开</a>
           </div>
+        </div>
+        <div v-if="tool.id === captureAfterID && canShowCapture" class="tool-card capture-entry">
+          <div class="tool-card__top"><div class="tool-card__icon" :style="{ background: captureTool.iconBg }"><el-icon :size="20" :color="captureTool.iconColor"><Icons.Connection /></el-icon></div></div>
+          <h3 class="tool-card__name">{{ captureTool.name }}</h3><p class="tool-card__desc">{{ captureTool.description }}</p>
+          <div class="tool-card__footer"><span class="ready-text">独立会话</span><router-link :to="captureTool.path!" class="open-link" @click="addToRecent(captureTool)">打开</router-link></div>
+        </div>
+        </template>
+        <div v-if="!canShowApiTools && canShowCapture" class="tool-card capture-entry">
+          <div class="tool-card__top"><div class="tool-card__icon" :style="{ background: captureTool.iconBg }"><el-icon :size="20" :color="captureTool.iconColor"><Icons.Connection /></el-icon></div></div>
+          <h3 class="tool-card__name">{{ captureTool.name }}</h3><p class="tool-card__desc">{{ captureTool.description }}</p>
+          <div class="tool-card__footer"><span class="ready-text">独立会话</span><router-link :to="captureTool.path!" class="open-link" @click="addToRecent(captureTool)">打开</router-link></div>
         </div>
       </div>
 
@@ -789,6 +845,7 @@ const canShowVideoPlayer = computed(() => permissionStore.canAccess('dashboard.v
 .card-grid--4 {
   grid-template-columns: repeat(4, 1fr);
 }
+.capture-api-grid .capture-entry { grid-column-start: 1; }
 
 /* ==================== 工具卡片 ==================== */
 .tool-card {

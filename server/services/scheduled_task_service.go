@@ -697,6 +697,7 @@ func runDramaPlaybackTask(ctx context.Context, testEnv string, reportDir string)
 	if err := rerunDramaRetryCandidates(ctx, rootDir, reportDir, env, nil, false); err != nil {
 		return fmt.Errorf("retry failed cases failed: %w", err)
 	}
+	runBannerSnapshotAppend(ctx, testEnv, rootDir, reportDir, nil)
 	return nil
 }
 

@@ -15,6 +15,9 @@ import (
 //go:embed assets/drama-report.html
 var dramaReportPageSource string
 
+//go:embed assets/drama-banner.js
+var dramaBannerScript string
+
 var dramaReportPageTemplate = template.Must(template.New("drama-report").Parse(dramaReportPageSource))
 
 func GetDramaErrorsPageHandler(c *gin.Context) {
@@ -47,7 +50,10 @@ func serveDramaReportPage(c *gin.Context, root, category, heading string) {
 		return
 	}
 	var output bytes.Buffer
-	if err := dramaReportPageTemplate.Execute(&output, struct{ RunID, Category, Heading string }{runID, category, heading}); err != nil {
+	if err := dramaReportPageTemplate.Execute(&output, struct {
+		RunID, Category, Heading string
+		ShowBanner               bool
+	}{runID, category, heading, heading == "剧集播放接口测试报告"}); err != nil {
 		c.String(http.StatusInternalServerError, "加载报告页面失败")
 		return
 	}
@@ -56,6 +62,16 @@ func serveDramaReportPage(c *gin.Context, root, category, heading string) {
 	c.Header("Referrer-Policy", "no-referrer")
 	// Like the original report route, allow the platform's frontend (which can
 	// use a different port) to embed this backend page in its report iframe.
-	c.Header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'")
+	c.Header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", output.Bytes())
+}
+
+func GetDramaBannerScriptHandler(c *gin.Context) {
+	if !languageRunIDPattern.MatchString(c.Param("runId")) {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, "application/javascript; charset=utf-8", []byte(dramaBannerScript))
 }

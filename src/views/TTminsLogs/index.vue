@@ -51,6 +51,7 @@ async function inspect(target: TTminsLogTarget) {
     const socketQueryName = wsURL.protocol === 'wss:' ? 'wss' : 'ws'
     nextInspectorURL.searchParams.set(socketQueryName, `${wsURL.host}${wsURL.pathname}${wsURL.search}`)
     nextInspectorURL.searchParams.set('rtc', 'false')
+    nextInspectorURL.searchParams.set('tc_log_export', '2')
     inspectingTarget.value = target
     window.scrollTo({ top: 0, behavior: 'smooth' })
     // Assign last so the iframe is only mounted after the complete one-time URL is ready.

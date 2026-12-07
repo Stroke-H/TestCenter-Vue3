@@ -1,8 +1,8 @@
 // Pure business rules shared by k6 and local regression tests. No HTTP calls.
 import { inspectionGroupNames } from './drama_scope.js';
-export const BUSINESS_RULE_VERSION = '2026-11-06-v4.7';
+export const BUSINESS_RULE_VERSION = '2026-11-11-v4.8';
 export const DUBBING_CHECK_START = '2026-06-01';
-export const ORDINARY_AD_GROUP_NAMES = ['IAA组', '漫剧产品组-IAA', '网赚短剧'];
+export const ORDINARY_AD_GROUP_NAMES = ['TT-Minis 分销组', 'IAA组', '漫剧产品组-IAA', '网赚短剧'];
 export const normalizeRuleName = value => String(value ?? '').replace(/（/g, '(').replace(/）/g, ')');
 const groupKey = value => normalizeRuleName(value).replace(/\s+/g, '').toLowerCase();
 const error = (type, msg) => ({ type, msg, count: 1 });
@@ -57,11 +57,9 @@ export function checkDramaGroups(meta, names, available) {
     const allowed=['ShortsWave 组','小程序组','mangogo组','CoCoShort产品组'].map(groupKey);
     if (!actual.length || !actual.every(n=>allowed.includes(n))) errors.push(error('unlock', `[分组规则] 普通coin仅允许ShortsWave/小程序/mangogo/CoCoShort四组的任意非空组合，不得包含其他白名单组。实际参与校验=${names.join('、')||'无分组'}。`));
   } else {
-    const minis=groupKey('TT-Minis 分销组');
-    const exactMinis=actual.length===1&&actual[0]===minis;
     const adKeys=ORDINARY_AD_GROUP_NAMES.map(groupKey);
-    const exactAds=actual.length>0&&actual.every(n=>adKeys.includes(n));
-    if(!exactMinis&&!exactAds) errors.push(error('unlock',`[分组规则] 普通ad仅允许独占TT-Minis 分销组，或IAA/漫剧产品组-IAA/网赚短剧的任意非空组合；两类互斥且不得含其他白名单组。实际参与校验=${names.join('、')||'无分组'}。`));
+    const allowedAds=actual.length>0&&actual.every(n=>adKeys.includes(n));
+    if(!allowedAds) errors.push(error('unlock',`[分组规则] 普通ad仅允许TT-Minis 分销组/IAA/漫剧产品组-IAA/网赚短剧四组的任意非空组合，不得含其他白名单组。实际参与校验=${names.join('、')||'无分组'}。`));
   }
   return errors;
 }

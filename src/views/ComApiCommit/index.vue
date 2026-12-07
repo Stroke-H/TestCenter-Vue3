@@ -8,6 +8,8 @@ import { buildBackendUrl, buildBackendWsUrl, normalizeBackendUrl } from '@/utils
 import MonkeyHologram3D from './components/MonkeyHologram3D.vue'
 import MonkeyNodeSummary from './components/MonkeyNodeSummary.vue'
 import DramaRulesDialog from './components/DramaRulesDialog.vue'
+import CaptureCaseImport from './components/CaptureCaseImport.vue'
+import type {CaptureCaseFile} from '@/features/captureBridge'
 import { useAuthenticatedImage } from './composables/useAuthenticatedImage'
 import { useMonkeyRunStream } from './composables/useMonkeyRunStream'
 import {
@@ -582,6 +584,20 @@ const addApiTestSuite = () => {
   selectedApiTestSuiteId.value = newSuite.id
   selectedApiInterfaceId.value = defaultInterface.id
   expandedInterfaceId.value = defaultInterface.id
+}
+
+function importCapturedCase(input:{file:CaptureCaseFile;suiteID:number|null;suiteName:string;project:string;environment:string}){
+ if(!isShortDramaApiTest.value || currentStatus.value==='Executing' || input.project!==projectName.value || input.environment!==testServer.value)return
+ let suite=input.suiteID===null?undefined:apiTestSuites.value.find(item=>item.id===input.suiteID)
+ if(input.suiteID!==null && !suite){ElMessage.warning('目标接口组已变化，请重新选择');return}
+ const request=input.file.request
+ if(suite?.interfaces.some(item=>item.name===request.name && item.method===request.method && item.url===request.url && item.headers===request.headers && item.body===request.body)){ElMessage.warning('此接口组已有完全相同的Case，未重复导入');return}
+ const item:ApiInterface={id:apiInterfaceIdCounter++,name:request.name,method:request.method,url:request.url,headers:request.headers,body:request.body,extractors:[],status:'pending'}
+ if(!suite){suite=createApiTestSuite(input.suiteName||'抓包导入',[],false,true);apiTestSuites.value.push(suite)}
+ suite.interfaces.push(item);suite.isExpanded=true
+ selectedApiTestSuiteId.value=suite.id;selectedApiInterfaceId.value=item.id;expandedInterfaceId.value=item.id
+ persistShortDramaApiConfig()
+ ElMessage.success('已新增未执行Case；请先配置变量，未自动运行')
 }
 
 // 删除指定接口条目；最后一个接口删除后，自动删除所属接口测试。
@@ -3579,6 +3595,7 @@ onBeforeRouteLeave(() => {
           </template>
 
           <!-- 针对短剧类接口测试，展示专属参数设置 -->
+          <CaptureCaseImport v-if="isShortDramaApiTest" :project="projectName" :environment="testServer" :suites="apiTestSuites" :disabled="currentStatus==='Executing'" @apply="importCapturedCase" />
           <template v-if="isShortDramaApiTest">
             <div v-if="apiTestSuites.length === 0" class="api-test-suite-empty">
               <span>暂无接口测试</span>

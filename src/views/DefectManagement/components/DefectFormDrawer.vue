@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import DefectVersionSelect from "./DefectVersionSelect.vue"
+import CaptureEvidenceImport from "./CaptureEvidenceImport.vue"
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue"
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus"
 import {
@@ -790,6 +791,7 @@ async function submit() {
               placeholder="发生频率、影响范围或日志补充；可直接按 Command/Ctrl + V 粘贴图片或文件..."
               class="soft-textarea"
             />
+            <CaptureEvidenceImport :disabled="saving || !canSave" :context="modelValue+':'+(defect?.id||'new')+':'+form.project_code" @append="form.description = [form.description,$event].filter(Boolean).join('\n\n')" />
             <div class="supplement-toolbar">
               <span><el-icon><Paperclip /></el-icon> 支持粘贴图片、TXT、日志、JSON、PDF 等文件，单个不超过 20MB</span>
               <el-button plain :icon="Paperclip" @click="chooseAttachmentFiles">选择文件</el-button>

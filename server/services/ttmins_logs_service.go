@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -286,39 +285,8 @@ func ttminsLogsScriptOptions() []ttminsLogsScriptOption {
 	return options
 }
 
-type ttminsLogsLANAddress struct {
-	IP        string
-	Interface string
-}
-
-func ttminsLogsLANAddresses() []ttminsLogsLANAddress {
-	interfaces, _ := net.Interfaces()
-	addresses := make([]ttminsLogsLANAddress, 0, len(interfaces))
-	for _, networkInterface := range interfaces {
-		name := strings.ToLower(networkInterface.Name)
-		if networkInterface.Flags&net.FlagUp == 0 || networkInterface.Flags&net.FlagLoopback != 0 ||
-			strings.HasPrefix(name, "utun") || strings.HasPrefix(name, "bridge") ||
-			strings.HasPrefix(name, "awdl") || strings.HasPrefix(name, "llw") {
-			continue
-		}
-		interfaceAddresses, _ := networkInterface.Addrs()
-		for _, address := range interfaceAddresses {
-			ip, _, err := net.ParseCIDR(address.String())
-			if err != nil || ip.To4() == nil || !ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-				continue
-			}
-			addresses = append(addresses, ttminsLogsLANAddress{IP: ip.String(), Interface: networkInterface.Name})
-		}
-	}
-	sort.SliceStable(addresses, func(i, j int) bool {
-		leftPreferred := addresses[i].Interface == "en0" || addresses[i].Interface == "en1"
-		rightPreferred := addresses[j].Interface == "en0" || addresses[j].Interface == "en1"
-		if leftPreferred != rightPreferred {
-			return leftPreferred
-		}
-		return addresses[i].Interface < addresses[j].Interface
-	})
-	return addresses
+func ttminsLogsLANAddresses() []PlatformLANAddress {
+	return PlatformLANAddresses()
 }
 
 func ListTTminsLogTargetsHandler(c *gin.Context) {

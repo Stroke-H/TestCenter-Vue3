@@ -263,6 +263,7 @@ func CreateScheduledSubtitleArchive(rootDir string, runID string, task Scheduled
 
 func copyDramaRunDiagnosticArtifacts(reportDir string, artifactDir string) {
 	for _, fileName := range []string{
+		"banner_snapshot.json",
 		"drama_failure_summary.json",
 		"drama_retry_result.json",
 		"drama_retry_candidates.json",

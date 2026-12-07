@@ -16,6 +16,7 @@ func main() {
 
 	// Disable "You trusted all proxies" warning
 	r.SetTrustedProxies(nil)
+	r.Use(services.CaptureNativeOriginBoundary())
 
 	// Configure CORS to allow the Vue frontend to connect
 	config := cors.DefaultConfig()
@@ -33,9 +34,12 @@ func main() {
 	// API Routes
 	services.StartMatchmaker() // Start the matching worker
 	api := r.Group("/api")
+	services.RegisterNetworkCaptureRoutes(api)
 	if err := services.RegisterTTminsLogsRoutes(r, api); err != nil {
 		log.Fatalf("[TTminsLogs] initialize assets failed: %v", err)
 	}
+	api.GET("/ios-app-logs/stream", services.IOSAppLogsStreamHandler)
+	api.GET("/drama-lookup", services.DramaLookupHandler)
 	{
 		// WebSocket endpoint for streaming K6 execution
 		api.GET("/ws/k6", services.RunK6TestHandler)
@@ -138,7 +142,10 @@ func main() {
 		paymentRecords := api.Group("/payment-records")
 		{
 			paymentRecords.GET("", services.ListPaymentRecordsHandler)
+			paymentRecords.GET("/corporate-order-suggestion", services.GetPaymentCorporateOrderSuggestionHandler)
 			paymentRecords.POST("", services.CreatePaymentRecordHandler)
+			paymentRecords.POST("/attachments", services.UploadPaymentAttachmentHandler)
+			paymentRecords.GET("/attachments/:attachment_id", services.DownloadPaymentAttachmentHandler)
 			paymentRecords.PUT("/:id", services.UpdatePaymentRecordHandler)
 			paymentRecords.PATCH("/:id/status", services.UpdatePaymentRecordStatusHandler)
 		}
@@ -214,6 +221,7 @@ func main() {
 		{
 			acceptanceTodos.GET("/mine", services.ListMyTodoRemindersHandler)
 			acceptanceTodos.POST("/manual", services.CreateMyManualTodoReminderHandler)
+			acceptanceTodos.POST("/manual-schedules/:id/stop", services.StopMyManualTodoScheduleHandler)
 			acceptanceTodos.POST("/:id/complete", services.CompleteMyTodoReminderHandler)
 			acceptanceTodos.POST("/:id/not-approved", services.MarkMyTodoNotApprovedHandler)
 		}
@@ -244,6 +252,8 @@ func main() {
 			testRuns.GET("/:runId/language-errors", services.GetDramaLanguageDetailsHandler)
 			testRuns.GET("/:runId/errors", services.GetDramaErrorsPageHandler)
 			testRuns.GET("/:runId/report-data", services.GetDramaReportDataHandler)
+			testRuns.GET("/:runId/banner-data", services.GetDramaBannerReportHandler)
+			testRuns.GET("/:runId/banner-script.js", services.GetDramaBannerScriptHandler)
 			testRuns.GET("/:runId/report-data/:issueId", services.GetDramaReportIssueHandler)
 			testRuns.GET("/:runId/artifacts/:artifact", services.GetTestRunArtifactHandler)
 		}

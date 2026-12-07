@@ -48,6 +48,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '执行测试', icon: 'VideoPlay', permissionKey: 'dashboard.com_api_commit.visible' }
       },
       {
+        path: 'network_capture',
+        name: 'NetworkCapture',
+        component: () => import('@/views/NetworkCapture/index.vue'),
+        meta: { title: '网络抓包', hidden: true, permissionKey: 'dashboard.network_capture.visible' }
+      },
+      {
         path: 'push_test',
         name: 'PushTest',
         component: () => import('@/views/PushTest/index.vue'),
@@ -58,6 +64,18 @@ const routes: RouteRecordRaw[] = [
         name: 'TTminsLogs',
         component: () => import('@/views/TTminsLogs/index.vue'),
         meta: { title: 'TTmins日志', hidden: true, permissionKey: 'dashboard.com_api_commit.visible' }
+      },
+      {
+        path: 'ios_app_logs',
+        name: 'IOSAppLogs',
+        component: () => import('@/views/IOSAppLogs/index.vue'),
+        meta: { title: 'iOS APP 日志', hidden: true, permissionKey: 'dashboard.com_api_commit.visible' }
+      },
+      {
+        path: 'drama_lookup',
+        name: 'DramaLookup',
+        component: () => import('@/views/DramaLookup/index.vue'),
+        meta: { title: '剧集查询', hidden: true, permissionKey: 'dashboard.com_api_commit.visible' }
       },
       {
         path: 'reports',

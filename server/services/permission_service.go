@@ -78,6 +78,9 @@ func DefaultDashboardPermissions(username string) map[string]bool {
 		permissions["defects.manage"] = true
 	}
 	permissions["settings.permissions.visible"] = isPermissionAdminUsername(username)
+	permissions["dashboard.network_capture.visible"] = true
+	permissions["capture.operate"] = true
+	permissions["capture.export"] = true
 	return permissions
 }
 

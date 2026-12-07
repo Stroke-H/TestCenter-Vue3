@@ -4,20 +4,20 @@ import { Lock, Setting } from '@element-plus/icons-vue'
 defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
-// 只读说明，对照 drama_business_rules.js / drama_check_flow.js（2026-11-04）。
+// 只读说明，对照 drama_business_rules.js / drama_check_flow.js（2026-11-11）。
 // 判定规则变更时同步更新此说明；此组件不参与执行配置。
 const sections = [
-  { title: '检测范围 · 2026-11-06-v4.7', note: '命中任一白名单组即纳入；分组判定仅考虑白名单组，非白名单组忽略', rows: [
+  { title: '检测范围 · 2026-11-11-v4.8', note: '命中任一白名单组即纳入；分组判定仅考虑白名单组，非白名单组忽略', rows: [
     ['白名单', 'ShortsWave组、小程序组、mangogo组、CoCoShort产品组、TT_IAP_媒资库组、TT-Minis分销组、点石出海短剧、TT_IAA_媒资库组、TT_IAA_媒资库组（香港主体）、海外互动短剧、IAA组、漫剧产品组-IAA、网赚短剧、TT_IAA_分销_媒资库、TT_IAA_分销_媒资库（香港主体）。'],
     ['入口过滤', '完全不命中白名单的剧直接过滤，不执行播放、语种或其他规则，不进入复验。分组元数据不足以判定范围时明确失败，不默认为过滤或通过。'],
-    ['混合分组', '命中白名单后，忽略外部联运组等非白名单分组；原始、参与及忽略的组均保留在筛选归档。白名单组之间仍执行互斥与独占规则，无法解析的ID不能直接当作非白名单忽略。'],
+    ['混合分组', '命中白名单后，忽略外部联运组等非白名单分组；原始、参与及忽略的组均保留在筛选归档。白名单组按下方普通组合及特殊独占规则校验，无法解析的ID不能直接当作非白名单忽略。'],
     ['检测范围', '当前环境的全部在线且显示剧集；常规播放、章节连续性、数量、可用性及转换状态检查保持正常。'],
     ['旧规则取消', '内容五部仅播放豁免取消，不按旧DS、出海或番茄剧名直接放行。媒资库+IAA按下方新规则执行；创建日期仅限定配音分类，不豁免分组等其他检查。'],
   ] },
-  { title: '分组与解锁类型', note: '仅支持coin/ad；所有独占、互斥条件仅针对白名单组，非白名单组不影响判定', rows: [
+  { title: '分组与解锁类型', note: '仅支持coin/ad；所有组合、独占条件仅针对白名单组，非白名单组不影响判定', rows: [
     ['coin普通组合', 'ShortsWave、小程序、mangogo、CoCoShort四组的任意非空子集，共15种组合；不能夹带其他白名单组。'],
     ['coin + (媒资库)后缀', '仅当后缀为完整(媒资库)时，要求有且只有TT_IAP_媒资库组。'],
-    ['普通ad', '仅TT-Minis分销组；或IAA、漫剧产品组-IAA、网赚短剧三组的任意非空组合。两类互斥，不得夹带其他白名单组；外部联运等非白名单组忽略。'],
+    ['普通ad', 'TT-Minis分销组、IAA组、漫剧产品组-IAA、网赚短剧四组可任意非空组合，共15种，彼此不再互斥。不得夹带其他白名单组；外部联运等非白名单组忽略。特殊命名及番茄内供的独占规则不变。'],
     ['ad + (出海)', '命名完整包含(出海)或（出海）标识时，有且只有点石出海短剧。仅含出海二字、(出海版)等不触发此特殊分组规则，按其他适用规则判断。'],
     ['-DS媒资库(东南亚)', '有且只有TT_IAA_分销_媒资库（香港主体）；优先于普通DS和泛化媒资库区域规则。'],
     ['-DS媒资库', '非东南亚分支，有且只有TT_IAA_分销_媒资库。'],
@@ -72,7 +72,7 @@ const sections = [
     <div class="drama-rule-view">
       <div class="drama-rule-view__intro">
         <span class="drama-rule-view__icon"><el-icon><Setting /></el-icon></span>
-        <div><strong>当前筛选与检查规则</strong><p>规则说明版本：2026-11-06-v4.7 · 展示现行规则，不支持修改。</p></div>
+        <div><strong>当前筛选与检查规则</strong><p>规则说明版本：2026-11-11-v4.8 · 展示现行规则，不支持修改。</p></div>
         <span class="drama-rule-view__readonly"><el-icon><Lock /></el-icon>只读</span>
       </div>
       <div class="drama-rule-view__scroll" tabindex="0" aria-label="规则详情">

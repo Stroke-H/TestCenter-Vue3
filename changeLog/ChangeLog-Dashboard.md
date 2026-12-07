@@ -1,5 +1,10 @@
 # ChangeLog - Dashboard
 
+## 2026-12-07
+
+- API 工具新增 iOS APP 日志、BytePlus 剧集查询及独立网络抓包入口。iOS 日志支持关键词高亮及 JSON 对象折叠。
+- TTmins 日志支持导出全部或选中内容，保留可展开对象的内容。
+
 ## 2026-11-03
 
 ### Updated

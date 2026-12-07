@@ -33,6 +33,27 @@ test('copyright equality is checked at collection time', () => {
   assert.match(records.one.prepared_rules.directErrors[0].msg, /版权已过期/);
 });
 
+test('collection accepts all four ordinary ad group combinations without weakening special exclusivity', () => {
+  const gs = [...groups, { id: 'minis', name: 'TT-Minis 分销组' },
+    { id: 'comic', name: '漫剧产品组 - IAA' }, { id: 'earnings', name: '网赚短剧' },
+    { id: 'media', name: 'TT_IAA_媒资库组' }];
+  const ids = ['minis', 'iaa', 'comic', 'earnings'];
+  const records = Object.fromEntries(Array.from({ length: 16 }, (_, mask) => [
+    `combo${mask}`, meta({ unlock_type: 'ad', app_groups: ids.filter((_, i) => mask & (1 << i)) })
+  ]));
+  records.withOutside = meta({ unlock_type: 'ad', app_groups: [...ids, 'outside'] });
+  records.otherWhitelist = meta({ unlock_type: 'ad', app_groups: [...ids, 'sw'] });
+  records.special = meta({ cn_name: '剧(媒资库)(IAA)', unlock_type: 'ad', app_groups: ['media'] });
+  records.specialMixed = meta({ cn_name: '剧(媒资库)(IAA)', unlock_type: 'ad', app_groups: ['media', ...ids] });
+  const result = prepareDramaRuleChecks(Object.keys(records), records, gs, true, {}, 'initial', now);
+  assert.deepEqual(result.failures.map(f => f.dramaId), ['combo0', 'otherWhitelist', 'specialMixed']);
+  for (let mask = 1; mask < 16; mask++) assert.deepEqual(records[`combo${mask}`].prepared_rules.directErrors, []);
+  assert.deepEqual(records.withOutside.prepared_rules.directErrors, []);
+  assert.deepEqual(records.special.prepared_rules.directErrors, []);
+  assert.match(records.specialMixed.prepared_rules.directErrors[0].msg, /有且只有 TT_IAA_媒资库组/);
+  assert.equal(result.candidates.length, 0);
+});
+
 test('collection only applies overseas exclusivity to the complete parenthesized marker', () => {
   const gs=[...groups,{id:'overseas',name:'点石出海短剧'}];
   const records={

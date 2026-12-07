@@ -50,6 +50,9 @@ function isPermissionAdminUsername(username?: string) {
 function defaultPermissions(username?: string) {
   const defaults = Object.fromEntries(PERMISSION_MODULES.map((item) => [item.key, true])) as Record<string, boolean>
   defaults['dashboard.jungle.visible'] = false
+  defaults['dashboard.network_capture.visible'] = true
+  defaults['capture.operate'] = true
+  defaults['capture.export'] = true
   defaults['dashboard.novel_reader.visible'] = false
   defaults['dashboard.video_player.visible'] = false
   defaults['defects.manage'] = isPermissionAdminUsername(username)
@@ -87,6 +90,10 @@ export const usePermissionStore = defineStore('permissions', () => {
 
   function canAccess(permissionKey?: string) {
     if (!permissionKey) return true
+    // Compatibility keys now represent login only; ignore old per-user denies.
+    if (['dashboard.network_capture.visible', 'capture.operate', 'capture.export'].includes(permissionKey)) {
+      return authStore.isLoggedIn
+    }
     return currentPermissions.value[permissionKey] !== false
   }
 
